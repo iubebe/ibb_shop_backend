@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+
+import { ShopType } from '../../../database/enums.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -17,4 +19,10 @@ export class UpdateBranchDto {
   @IsString()
   @MaxLength(255)
   address?: string;
+}
+
+/** First setup: pick the shop type (decides the guest layout) and name the shop. */
+export class SetupBranchDto extends UpdateBranchDto {
+  @IsEnum(ShopType)
+  shopType: ShopType;
 }

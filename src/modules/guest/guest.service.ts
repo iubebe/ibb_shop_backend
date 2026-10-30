@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -106,6 +107,14 @@ export class GuestService {
     dto: CreateOrderDto,
   ): Promise<GuestOrderView> {
     const table = await this.findTable(qrToken);
+
+    // Guests may not order until the admin has run the first setup.
+    const branch = await this.dataSource
+      .getRepository(Branch)
+      .findOneBy({ id: table.branchId });
+    if (!branch?.setupCompletedAt) {
+      throw new ForbiddenException('The shop is not open for orders yet');
+    }
 
     const pending = await this.orders.countBy({
       tableId: table.id,
