@@ -8,7 +8,7 @@ const product = (id: string, price: number) => ({
   name: `P${id}`,
 });
 
-function build(opts: { table?: unknown; products?: unknown[]; pending?: number; setup?: boolean } = {}) {
+function build(opts: { table?: unknown; products?: unknown[]; pending?: number; shopType?: string } = {}) {
   const tables = {
     findOneBy: vi.fn().mockResolvedValue('table' in opts ? opts.table : table),
   };
@@ -20,11 +20,6 @@ function build(opts: { table?: unknown; products?: unknown[]; pending?: number; 
     ),
   };
   const dataSource = {
-    getRepository: vi.fn(() => ({
-      findOneBy: vi
-        .fn()
-        .mockResolvedValue({ setupCompletedAt: opts.setup === false ? null : new Date() }),
-    })),
     transaction: vi.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
   };
   const service = new GuestService(
@@ -34,6 +29,7 @@ function build(opts: { table?: unknown; products?: unknown[]; pending?: number; 
     { countBy: vi.fn().mockResolvedValue(opts.pending ?? 0) } as never,
     dataSource as never,
     {} as never,
+    { get: vi.fn().mockReturnValue('shopType' in opts ? opts.shopType : 'food') } as never,
   );
   return { service, manager };
 }
@@ -46,8 +42,8 @@ describe('GuestService', () => {
     );
   });
 
-  it('rejects orders until the shop setup is done', async () => {
-    const { service, manager } = build({ setup: false, products: [product('a', 1)] });
+  it('rejects orders while no SHOP_TYPE is configured', async () => {
+    const { service, manager } = build({ shopType: undefined, products: [product('a', 1)] });
     await expect(
       service.createOrder('tok', { items: [{ productId: 'a', quantity: 1 }] }),
     ).rejects.toBeInstanceOf(ForbiddenException);

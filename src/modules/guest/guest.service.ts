@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { Branch } from '../../database/entities/branch.entity.js';
@@ -16,6 +17,7 @@ import { Order } from '../../database/entities/order.entity.js';
 import { Product } from '../../database/entities/product.entity.js';
 import { OrderStatus } from '../../database/enums.js';
 import { REDIS_KEY } from '../../constants/redis-key.constants.js';
+import { loadShopType } from '../branches/shop-type.config.js';
 import { toCustomerInfo } from '../customers/customer-info.js';
 import { RedisService } from '../../redis/redis.service.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
@@ -52,6 +54,7 @@ export class GuestService {
     private readonly orders: Repository<Order>,
     private readonly dataSource: DataSource,
     private readonly redis: RedisService,
+    private readonly config: ConfigService,
   ) {}
 
   async getTable(qrToken: string): Promise<GuestTableView> {
@@ -108,11 +111,8 @@ export class GuestService {
   ): Promise<GuestOrderView> {
     const table = await this.findTable(qrToken);
 
-    // Guests may not order until the admin has run the first setup.
-    const branch = await this.dataSource
-      .getRepository(Branch)
-      .findOneBy({ id: table.branchId });
-    if (!branch?.setupCompletedAt) {
+    // Without a configured SHOP_TYPE the shop has no guest layout yet.
+    if (!loadShopType(this.config)) {
       throw new ForbiddenException('The shop is not open for orders yet');
     }
 

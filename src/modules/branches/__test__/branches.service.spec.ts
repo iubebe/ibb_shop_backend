@@ -1,7 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
+import { loadShopType } from '../shop-type.config.js';
 import { BranchesService } from '../branches.service.js';
 
-function build(found: unknown = { id: 'b1', name: 'Old', address: 'Addr', shopType: null, setupCompletedAt: null }, cached: unknown = null) {
+function build(found: unknown = { id: 'b1', name: 'Old', address: 'Addr' }, cached: unknown = null, shopType?: string) {
   const branches = {
     findOneBy: vi.fn().mockResolvedValue(found),
     find: vi.fn().mockResolvedValue(found ? [found] : []),
@@ -13,8 +14,9 @@ function build(found: unknown = { id: 'b1', name: 'Old', address: 'Addr', shopTy
     setJson: vi.fn().mockResolvedValue(undefined),
     del: vi.fn().mockResolvedValue(1),
   };
+  const config = { get: vi.fn().mockReturnValue(shopType) };
   return {
-    service: new BranchesService(branches as never, guest as never, redis as never),
+    service: new BranchesService(branches as never, guest as never, redis as never, config as never),
     branches,
     guest,
     redis,
@@ -23,13 +25,12 @@ function build(found: unknown = { id: 'b1', name: 'Old', address: 'Addr', shopTy
 
 describe('BranchesService', () => {
   it('returns the caller branch', async () => {
-    const { service } = build();
+    const { service } = build(undefined, null, 'food');
     await expect(service.get('b1')).resolves.toEqual({
       id: 'b1',
       name: 'Old',
       address: 'Addr',
-      shopType: null,
-      setupCompleted: false,
+      shopType: 'food',
     });
   });
 
@@ -50,14 +51,14 @@ describe('BranchesService', () => {
 
   it('caches the public name after the first DB read', async () => {
     const { service, branches, redis } = build();
-    await expect(service.getPublic()).resolves.toEqual({ name: 'Old', shopType: null, setupCompleted: false });
+    await expect(service.getPublic()).resolves.toEqual({ name: 'Old', shopType: null });
     expect(branches.find).toHaveBeenCalledTimes(1);
-    expect(redis.setJson).toHaveBeenCalledWith('branch:public', { name: 'Old', shopType: null, setupCompleted: false }, 1800);
+    expect(redis.setJson).toHaveBeenCalledWith('branch:public', { name: 'Old' }, 1800);
   });
 
   it('serves the public name from cache without touching the DB', async () => {
-    const { service, branches } = build(undefined, { name: 'Cached', shopType: 'food', setupCompleted: true });
-    await expect(service.getPublic()).resolves.toEqual({ name: 'Cached', shopType: 'food', setupCompleted: true });
+    const { service, branches } = build(undefined, { name: 'Cached' }, 'food');
+    await expect(service.getPublic()).resolves.toEqual({ name: 'Cached', shopType: 'food' });
     expect(branches.find).not.toHaveBeenCalled();
   });
 
@@ -65,24 +66,6 @@ describe('BranchesService', () => {
     const { service, redis } = build(null);
     await expect(service.getPublic()).rejects.toBeInstanceOf(NotFoundException);
     expect(redis.setJson).not.toHaveBeenCalled();
-  });
-
-  it('first setup stores the type, marks the shop ready and busts the caches', async () => {
-    const { service, guest, redis } = build();
-    await expect(service.setup('b1', { name: 'Flora', shopType: 'flower' as never })).resolves.toMatchObject({
-      name: 'Flora',
-      shopType: 'flower',
-      setupCompleted: true,
-    });
-    expect(guest.revalidateMenuCache).toHaveBeenCalledWith('b1');
-    expect(redis.del).toHaveBeenCalledWith('branch:public');
-  });
-
-  it('rerunning setup keeps the original completion time', async () => {
-    const done = new Date('2026-01-01');
-    const { service, branches } = build({ id: 'b1', name: 'A', address: null, shopType: 'food', setupCompletedAt: done });
-    await service.setup('b1', { name: 'A', shopType: 'flower' as never });
-    expect(branches.save).toHaveBeenCalledWith(expect.objectContaining({ setupCompletedAt: done, shopType: 'flower' }));
   });
 
   it('clears the address with an empty string', async () => {
@@ -94,5 +77,14 @@ describe('BranchesService', () => {
     const { service } = build(null);
     await expect(service.get('x')).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.update('x', { name: 'A' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('loadShopType', () => {
+  const cfg = (v?: string) => ({ get: () => v }) as never;
+  it('is null when unset, parses a known value, and throws on a typo', () => {
+    expect(loadShopType(cfg())).toBeNull();
+    expect(loadShopType(cfg(' Flower '))).toBe('flower');
+    expect(() => loadShopType(cfg('florist'))).toThrow(/SHOP_TYPE/);
   });
 });
