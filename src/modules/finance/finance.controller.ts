@@ -19,12 +19,14 @@ import { UserRole } from '../../database/enums.js';
 import {
   CreateExpenseDto,
   CreateInvestmentDto,
+  MonthRangeQuery,
   RangeQuery,
   UpdateExpenseDto,
   UpdateInvestmentDto,
 } from './dto/finance.dto.js';
 import { BreakEvenService } from './break-even.service.js';
 import { FinanceExportService } from './finance-export.service.js';
+import { FinanceRangeExportService } from './finance-range-export.service.js';
 import { FinanceService } from './finance.service.js';
 import { InvestmentsService } from './investments.service.js';
 
@@ -40,6 +42,7 @@ export class FinanceController {
     private readonly exporter: FinanceExportService,
     private readonly investments: InvestmentsService,
     private readonly breakEven: BreakEvenService,
+    private readonly rangeExporter: FinanceRangeExportService,
   ) {}
 
   @Get('summary')
@@ -62,6 +65,24 @@ export class FinanceController {
     return new StreamableFile(file, {
       type: XLSX_CONTENT_TYPE,
       disposition: `attachment; filename="finance-${query.from}_${query.to}.xlsx"`,
+    });
+  }
+
+  /** Excel report comparing the months `fromMonth`..`toMonth`, both included. */
+  @Get('export/monthly')
+  @Header('Content-Type', XLSX_CONTENT_TYPE)
+  async exportMonthly(
+    @CurrentUser() user: AuthUser,
+    @Query() query: MonthRangeQuery,
+  ): Promise<StreamableFile> {
+    const file = await this.rangeExporter.exportXlsx(
+      user.branchId,
+      query.fromMonth,
+      query.toMonth,
+    );
+    return new StreamableFile(file, {
+      type: XLSX_CONTENT_TYPE,
+      disposition: `attachment; filename="finance-${query.fromMonth}_${query.toMonth}.xlsx"`,
     });
   }
 
