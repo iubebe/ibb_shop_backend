@@ -22,6 +22,12 @@ export enum PaymentMethod {
   QR_MANUAL = 'qr_manual',
 }
 
+/** `percent`: `discountValue` is 1-100; `fixed`: `discountValue` is VND. */
+export enum VoucherDiscountType {
+  PERCENT = 'percent',
+  FIXED = 'fixed',
+}
+
 export enum PaymentStatus {
   PENDING = 'pending',
   PAID = 'paid',

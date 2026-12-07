@@ -5,13 +5,23 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { And, DataSource, In, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
+import {
+  And,
+  DataSource,
+  EntityManager,
+  In,
+  LessThan,
+  MoreThanOrEqual,
+  Repository,
+} from 'typeorm';
 import { DiningTable } from '../../database/entities/dining-table.entity.js';
 import { OrderItem } from '../../database/entities/order-item.entity.js';
 import { Order } from '../../database/entities/order.entity.js';
 import { Product } from '../../database/entities/product.entity.js';
 import { PaymentQrCode } from '../../database/entities/payment-qr-code.entity.js';
+import { Voucher } from '../../database/entities/voucher.entity.js';
 import { OrderStatus } from '../../database/enums.js';
+import { computeDiscount, voucherProblem } from '../vouchers/voucher-rules.js';
 import { resolveCustomer, toCustomerInfo } from '../customers/customer-info.js';
 import type { AddOrderItemsDto } from './dto/add-order-items.dto.js';
 import type { CreateOrderStaffDto } from './dto/create-order-staff.dto.js';
@@ -46,7 +56,7 @@ export class OrdersService {
   /** Every order created in `[from, to)`, newest first. Admin review by day. */
   async history(branchId: string, from: Date, to: Date): Promise<StaffOrderView[]> {
     if (!(from < to)) {
-      throw new BadRequestException('`from` must be before `to`');
+      throw new BadRequestException('Ngày bắt đầu phải trước ngày kết thúc');
     }
     const orders = await this.orders.find({
       where: { branchId, createdAt: And(MoreThanOrEqual(from), LessThan(to)) },
@@ -85,7 +95,7 @@ export class OrdersService {
       const table = await manager.findOne(DiningTable, {
         where: { id: dto.tableId, branchId },
       });
-      if (!table) throw new NotFoundException('Table not found');
+      if (!table) throw new NotFoundException('Không tìm thấy bàn');
 
       const lines = new Map<string, { quantity: number; notes: string[] }>();
       for (const item of dto.items) {
@@ -103,7 +113,7 @@ export class OrdersService {
         },
       });
       if (products.length !== lines.size) {
-        throw new BadRequestException('Some products are not available');
+        throw new BadRequestException('Một số món hiện không còn bán');
       }
 
       const total = products.reduce(
@@ -112,7 +122,7 @@ export class OrdersService {
       );
       const customer = toCustomerInfo(dto);
       if (dto.deliveryAt && !isOnlineTable(table.name)) {
-        throw new BadRequestException('Delivery time is only for online orders');
+        throw new BadRequestException('Chỉ đơn online mới có giờ giao');
       }
       const created = await manager.save(
         manager.create(Order, {
@@ -163,12 +173,12 @@ export class OrdersService {
         relations: { table: true, items: { product: true } },
         lock: { mode: 'pessimistic_write', tables: ['orders'] },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (
         order.status !== OrderStatus.CONFIRMED &&
         order.status !== OrderStatus.PENDING_CONFIRMATION
       ) {
-        throw new ConflictException('Items can only be added to an open order');
+        throw new ConflictException('Chỉ thêm món được vào đơn chưa thanh toán và chưa hủy');
       }
 
       const lines = new Map<string, { quantity: number; notes: string[] }>();
@@ -183,7 +193,7 @@ export class OrdersService {
         where: { id: In([...lines.keys()]), branchId, isActive: true },
       });
       if (products.length !== lines.size) {
-        throw new BadRequestException('Some products are not available');
+        throw new BadRequestException('Một số món hiện không còn bán');
       }
 
       for (const p of products) {
@@ -215,8 +225,20 @@ export class OrdersService {
         }
       }
 
-      order.total = order.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-      await manager.update(Order, orderId, { total: order.total });
+      const subtotal = subtotalOf(order.items);
+      if (order.voucherId) {
+        // Items only grow, so the minimum still holds; a percent discount grows with them.
+        const voucher = await manager.findOneByOrFail(Voucher, { id: order.voucherId });
+        order.discountAmount = computeDiscount(voucher, subtotal);
+        order.total = subtotal - order.discountAmount;
+        await manager.update(Order, orderId, {
+          total: order.total,
+          discountAmount: order.discountAmount,
+        });
+      } else {
+        order.total = subtotal;
+        await manager.update(Order, orderId, { total: order.total });
+      }
       return this.toStaffOrderView(order);
     });
   }
@@ -233,12 +255,12 @@ export class OrdersService {
         relations: { table: true, items: { product: true } },
         lock: { mode: 'pessimistic_write', tables: ['orders'] },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status === OrderStatus.PAID) {
-        throw new ConflictException('Customer info cannot be changed on a paid order');
+        throw new ConflictException('Đơn đã thanh toán, không thể sửa thông tin khách');
       }
       if (order.status === OrderStatus.CANCELLED) {
-        throw new ConflictException('Customer info cannot be changed on a cancelled order');
+        throw new ConflictException('Đơn đã hủy, không thể sửa thông tin khách');
       }
 
       const customer = toCustomerInfo({
@@ -253,7 +275,7 @@ export class OrdersService {
       order.customerAddress = customer.address;
       if (dto.deliveryAt !== undefined) {
         if (dto.deliveryAt && !isOnlineTable(order.table?.name)) {
-          throw new BadRequestException('Delivery time is only for online orders');
+          throw new BadRequestException('Chỉ đơn online mới có giờ giao');
         }
         order.deliveryAt = dto.deliveryAt ? new Date(dto.deliveryAt) : null;
       }
@@ -276,9 +298,9 @@ export class OrdersService {
         relations: { table: true, items: { product: true } },
         lock: { mode: 'pessimistic_write', tables: ['orders'] },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status !== OrderStatus.PENDING_CONFIRMATION) {
-        throw new ConflictException('Only pending orders can be confirmed');
+        throw new ConflictException('Chỉ xác nhận được đơn đang chờ');
       }
       // Guest orders carry customer info only as typed; link/create the customer now.
       order.customerId = await resolveCustomer(manager, branchId, toCustomerInfo(order));
@@ -301,17 +323,95 @@ export class OrdersService {
         relations: { table: true, items: { product: true } },
         lock: { mode: 'pessimistic_write', tables: ['orders'] },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status === OrderStatus.CANCELLED) {
-        throw new ConflictException('Order is already cancelled');
+        throw new ConflictException('Đơn đã được hủy trước đó');
       }
       if (order.status === OrderStatus.PAID) {
-        throw new ConflictException('Cannot cancel a paid order');
+        throw new ConflictException('Không thể hủy đơn đã thanh toán');
       }
       await manager.update(Order, orderId, { status: OrderStatus.CANCELLED });
       order.status = OrderStatus.CANCELLED;
       return this.toStaffOrderView(order);
     });
+  }
+
+  /** Puts a voucher on an open order (replacing any other) and lowers the total. */
+  async applyVoucher(branchId: string, orderId: string, code: string): Promise<StaffOrderView> {
+    return this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOpenOrder(manager, branchId, orderId);
+      const voucher = await manager.findOneBy(Voucher, { branchId, code });
+      if (!voucher) throw new NotFoundException('Không tìm thấy voucher');
+      const subtotal = subtotalOf(order.items);
+      const problem = voucherProblem(voucher, subtotal);
+      if (problem) throw new ConflictException(problem);
+
+      order.voucherId = voucher.id;
+      order.voucherCode = voucher.code;
+      order.discountAmount = computeDiscount(voucher, subtotal);
+      order.total = subtotal - order.discountAmount;
+      await manager.update(Order, orderId, {
+        voucherId: order.voucherId,
+        voucherCode: order.voucherCode,
+        discountAmount: order.discountAmount,
+        total: order.total,
+      });
+      return this.toStaffOrderView(order);
+    });
+  }
+
+  async removeVoucher(branchId: string, orderId: string): Promise<StaffOrderView> {
+    return this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOpenOrder(manager, branchId, orderId);
+      order.voucherId = null;
+      order.voucherCode = null;
+      order.discountAmount = 0;
+      order.total = subtotalOf(order.items);
+      await manager.update(Order, orderId, {
+        voucherId: null,
+        voucherCode: null,
+        discountAmount: 0,
+        total: order.total,
+      });
+      return this.toStaffOrderView(order);
+    });
+  }
+
+  private async lockOpenOrder(
+    manager: EntityManager,
+    branchId: string,
+    orderId: string,
+  ): Promise<Order> {
+    const order = await manager.findOne(Order, {
+      where: { id: orderId, branchId },
+      relations: { table: true, items: { product: true } },
+      lock: { mode: 'pessimistic_write', tables: ['orders'] },
+    });
+    if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+    if (
+      order.status !== OrderStatus.CONFIRMED &&
+      order.status !== OrderStatus.PENDING_CONFIRMATION
+    ) {
+      throw new ConflictException('Chỉ đổi voucher được trên đơn chưa thanh toán và chưa hủy');
+    }
+    return order;
+  }
+
+  /**
+   * Counts one use of the order's voucher. The row lock keeps concurrent checkouts
+   * from passing the usage limit. The discount itself stays as the customer saw it.
+   */
+  private async redeemVoucher(manager: EntityManager, order: Order): Promise<void> {
+    if (!order.voucherId) return;
+    const voucher = await manager.findOne(Voucher, {
+      where: { id: order.voucherId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    const problem = voucher
+      ? voucherProblem(voucher, subtotalOf(order.items))
+      : 'Không tìm thấy voucher';
+    if (problem) throw new ConflictException(`${problem}. Hãy bỏ voucher để tiếp tục`);
+    await manager.update(Voucher, order.voucherId, { usedCount: voucher!.usedCount + 1 });
   }
 
   /** Mark order as paid. */
@@ -322,13 +422,14 @@ export class OrdersService {
         relations: { table: true, items: { product: true } },
         lock: { mode: 'pessimistic_write', tables: ['orders'] },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status === OrderStatus.CANCELLED) {
-        throw new ConflictException('Cannot pay for a cancelled order');
+        throw new ConflictException('Không thể thanh toán đơn đã hủy');
       }
       if (order.status === OrderStatus.PAID) {
-        throw new ConflictException('Order is already paid');
+        throw new ConflictException('Đơn đã được thanh toán');
       }
+      await this.redeemVoucher(manager, order);
       await manager.update(Order, orderId, {
         status: OrderStatus.PAID,
         paymentMethod: paymentMethod as any,
@@ -356,7 +457,7 @@ export class OrdersService {
    */
   async getOrderPaymentQrs(branchId: string, orderId: string): Promise<OrderPaymentQrView[]> {
     const order = await this.orders.findOneBy({ id: orderId, branchId });
-    if (!order) throw new NotFoundException('Order not found');
+    if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
     const memo = `IBB ${order.id.slice(0, 8).toUpperCase()}`;
     const codes = await this.getPaymentQrCodes(branchId);
     return codes.map((qr) => ({
@@ -381,13 +482,13 @@ export class OrdersService {
         relations: { order: true },
         lock: { mode: 'pessimistic_write', tables: ['order_items'] },
       });
-      if (!item) throw new NotFoundException('Order item not found');
+      if (!item) throw new NotFoundException('Không tìm thấy món trong đơn');
       if (item.order.status !== OrderStatus.CONFIRMED) {
-        throw new ConflictException('Only confirmed orders can be served');
+        throw new ConflictException('Chỉ ghi nhận ra món cho đơn đã xác nhận');
       }
       if (servedQuantity > item.quantity) {
         throw new BadRequestException(
-          `servedQuantity cannot exceed the ordered quantity (${item.quantity})`,
+          `Số phần đã ra không được vượt số phần đã đặt (${item.quantity})`,
         );
       }
       await manager.update(OrderItem, item.id, { servedQuantity });
@@ -407,6 +508,8 @@ export class OrdersService {
       customerAddress: order.customerAddress,
       deliveryAt: order.deliveryAt,
       total: order.total,
+      voucherCode: order.voucherCode ?? null,
+      discountAmount: order.discountAmount ?? 0,
       createdAt: order.createdAt,
       confirmedAt: order.confirmedAt,
       items: order.items.map((i) => ({
@@ -420,6 +523,10 @@ export class OrdersService {
       })),
     };
   }
+}
+
+function subtotalOf(items: OrderItem[]): number {
+  return items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
 }
 
 /** Smallest and largest uuid starting with the hex `prefix` (3-8 chars, no dashes). */

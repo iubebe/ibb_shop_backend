@@ -26,6 +26,7 @@ import { PaymentQrCodesModule } from './modules/payment-qr-codes/payment-qr-code
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
 import { WifiModule } from './modules/wifi/wifi.module.js';
+import { VouchersModule } from './modules/vouchers/vouchers.module.js';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { WifiModule } from './modules/wifi/wifi.module.js';
     StaffSchedulesModule,
     StockModule,
     WifiModule,
+    VouchersModule,
     VersionModule,
   ],
   controllers: [AppController, HealthController],
