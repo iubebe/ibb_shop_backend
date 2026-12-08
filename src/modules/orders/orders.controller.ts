@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import type { AuthUser } from '../../auth/auth.types.js';
@@ -18,6 +20,7 @@ import { OrderHistoryQuery } from './dto/order-history.query.js';
 import { OrderSearchQuery } from './dto/order-search.query.js';
 import { ListOrdersQuery } from './dto/list-orders.query.js';
 import { UpdateOrderCustomerDto } from './dto/update-order-customer.dto.js';
+import { ApplyVoucherDto } from './dto/apply-voucher.dto.js';
 import { UpdateServedDto } from './dto/update-served.dto.js';
 import { OrdersService } from './orders.service.js';
 
@@ -87,6 +90,26 @@ export class OrdersController {
   @Post(':orderId/cancel')
   cancel(@CurrentUser() user: AuthUser, @Param('orderId', ParseUUIDPipe) orderId: string) {
     return this.orders.cancel(user.branchId, orderId);
+  }
+
+  /** Apply a voucher code to an open order, before taking payment. */
+  @Roles(UserRole.ADMIN, UserRole.STAFF)
+  @Put(':orderId/voucher')
+  applyVoucher(
+    @CurrentUser() user: AuthUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() dto: ApplyVoucherDto,
+  ) {
+    return this.orders.applyVoucher(user.branchId, orderId, dto.code);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.STAFF)
+  @Delete(':orderId/voucher')
+  removeVoucher(
+    @CurrentUser() user: AuthUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.orders.removeVoucher(user.branchId, orderId);
   }
 
   /** Mark order as paid. */

@@ -15,6 +15,7 @@ import { Customer } from './customer.entity.js';
 import { DiningTable } from './dining-table.entity.js';
 import { OrderItem } from './order-item.entity.js';
 import { User } from './user.entity.js';
+import { Voucher } from './voucher.entity.js';
 
 @Entity('orders')
 @Index(['branchId', 'status'])
@@ -88,6 +89,7 @@ export class Order extends BaseEntity {
   })
   paymentStatus: PaymentStatus;
 
+  /** Amount payable, after any voucher discount. Revenue reports sum this. */
   @Column({
     type: 'numeric',
     precision: 12,
@@ -96,6 +98,28 @@ export class Order extends BaseEntity {
     transformer: numericTransformer,
   })
   total: number;
+
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  voucherId: string | null;
+
+  @ManyToOne(() => Voucher, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'voucherId' })
+  voucher: Relation<Voucher> | null;
+
+  /** Code as applied; renaming the voucher later leaves printed history untouched. */
+  @Column({ type: 'varchar', nullable: true })
+  voucherCode: string | null;
+
+  /** VND taken off the item subtotal (`total + discountAmount`). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    default: 0,
+    transformer: numericTransformer,
+  })
+  discountAmount: number;
 
   @Column({ type: 'timestamptz', nullable: true })
   confirmedAt: Date | null;

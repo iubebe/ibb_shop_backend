@@ -31,6 +31,19 @@ export class RangeQuery {
   to: string;
 }
 
+/** Calendar month. */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MONTH_MESSAGE = 'must be a month in YYYY-MM format';
+
+/** Calendar months (`YYYY-MM`), both included. */
+export class MonthRangeQuery {
+  @Matches(MONTH, { message: MONTH_MESSAGE })
+  fromMonth: string;
+
+  @Matches(MONTH, { message: MONTH_MESSAGE })
+  toMonth: string;
+}
+
 export class CreateExpenseDto {
   @IsEnum(ExpenseCategory)
   category: ExpenseCategory;

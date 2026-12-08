@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/iubebe/ibb_shop_backend/compare/ibb_shop_backend-v0.11.1...ibb_shop_backend-v0.12.0) (2026-12-08)
+
+
+### Features
+
+* finance report by month range ([51b9f35](https://github.com/iubebe/ibb_shop_backend/commit/51b9f35140eff53a35a28c0b5af08d8e117af96e))
+* shop type ([49994ea](https://github.com/iubebe/ibb_shop_backend/commit/49994ea4311c6eb2fe1aeadbe37a936a360f769c))
+* voucher features ([70a6d11](https://github.com/iubebe/ibb_shop_backend/commit/70a6d1175a449269cc105830c65b245c76475b66))
+
+
+### Bug Fixes
+
+* adjust shop type ([a0dbaf7](https://github.com/iubebe/ibb_shop_backend/commit/a0dbaf7c405f1f2e92b80fd462c76659331d1a11))
+
 ## [0.11.1](https://github.com/iubebe/ibb_shop_backend/compare/ibb_shop_backend-v0.11.0...ibb_shop_backend-v0.11.1) (2026-10-24)
 
 

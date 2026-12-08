@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import { GuestService } from '../guest.service.js';
 
 const table = { id: 't1', branchId: 'b1', name: 'Bàn 1', qrToken: 'tok' };
@@ -8,7 +8,7 @@ const product = (id: string, price: number) => ({
   name: `P${id}`,
 });
 
-function build(opts: { table?: unknown; products?: unknown[]; pending?: number } = {}) {
+function build(opts: { table?: unknown; products?: unknown[]; pending?: number; shopType?: string } = {}) {
   const tables = {
     findOneBy: vi.fn().mockResolvedValue('table' in opts ? opts.table : table),
   };
@@ -29,6 +29,7 @@ function build(opts: { table?: unknown; products?: unknown[]; pending?: number }
     { countBy: vi.fn().mockResolvedValue(opts.pending ?? 0) } as never,
     dataSource as never,
     {} as never,
+    { get: vi.fn().mockReturnValue('shopType' in opts ? opts.shopType : 'food') } as never,
   );
   return { service, manager };
 }
@@ -39,6 +40,14 @@ describe('GuestService', () => {
     await expect(service.getTable('nope')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('rejects orders while no SHOP_TYPE is configured', async () => {
+    const { service, manager } = build({ shopType: undefined, products: [product('a', 1)] });
+    await expect(
+      service.createOrder('tok', { items: [{ productId: 'a', quantity: 1 }] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(manager.find).not.toHaveBeenCalled();
   });
 
   it('prices the order from the database and merges duplicate lines', async () => {

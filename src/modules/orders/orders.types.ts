@@ -11,7 +11,10 @@ export interface StaffOrderView {
   customerPhone: string | null;
   customerAddress: string | null;
   deliveryAt: Date | null;
+  /** Amount payable; the item subtotal is `total + discountAmount`. */
   total: number;
+  voucherCode: string | null;
+  discountAmount: number;
   createdAt: Date;
   confirmedAt: Date | null;
   items: {
