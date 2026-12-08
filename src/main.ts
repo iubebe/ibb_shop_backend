@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { parseOrigins } from './auth/auth.config.js';
+import { loadShopType } from './modules/branches/shop-type.config.js';
 import { loadThrottleConfig } from './throttle/throttle.config.js';
 
 async function bootstrap() {
@@ -13,6 +14,7 @@ async function bootstrap() {
     bufferLogs: true,
   });
   const config = app.get(ConfigService);
+  loadShopType(config); // fail fast on an invalid SHOP_TYPE
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api');
   // Strip unknown fields, reject bad input, turn plain bodies into DTO instances.

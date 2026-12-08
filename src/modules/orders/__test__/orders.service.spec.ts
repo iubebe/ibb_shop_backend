@@ -590,3 +590,61 @@ describe('OrdersService.confirm', () => {
     );
   });
 });
+
+describe('OrdersService vouchers', () => {
+  const voucher = {
+    id: 'v1',
+    code: 'SALE10',
+    discountType: 'percent',
+    discountValue: 10,
+    maxDiscount: null,
+    minOrderAmount: 0,
+    startsAt: null,
+    endsAt: null,
+    usageLimit: 1,
+    usedCount: 0,
+    isActive: true,
+  };
+  const order = (over: object = {}) => ({
+    id: 'o1',
+    status: OrderStatus.CONFIRMED,
+    total: 20000,
+    voucherId: null,
+    items: [{ id: 'i1', quantity: 2, unitPrice: 10000, product: { name: 'P' } }],
+    ...over,
+  });
+
+  it('lowers the total when a voucher is applied', async () => {
+    const { service, manager } = build(order());
+    Object.assign(manager, { findOneBy: vi.fn().mockResolvedValue(voucher) });
+    const result = await service.applyVoucher('b1', 'o1', 'SALE10');
+    expect(result).toMatchObject({ total: 18000, discountAmount: 2000, voucherCode: 'SALE10' });
+  });
+
+  it('restores the subtotal when the voucher is removed', async () => {
+    const { service } = build(order({ total: 18000, voucherId: 'v1', discountAmount: 2000 }));
+    const result = await service.removeVoucher('b1', 'o1');
+    expect(result).toMatchObject({ total: 20000, discountAmount: 0, voucherCode: null });
+  });
+
+  it('refuses to change the voucher of a paid order', async () => {
+    const { service } = build(order({ status: OrderStatus.PAID }));
+    await expect(service.removeVoucher('b1', 'o1')).rejects.toThrow(ConflictException);
+  });
+
+  it('counts a use when the order is paid', async () => {
+    const { service, manager } = build(order({ voucherId: 'v1' }));
+    manager.findOne.mockResolvedValueOnce(order({ voucherId: 'v1' })).mockResolvedValueOnce(voucher);
+    await service.pay('b1', 'o1', 'cash');
+    expect(manager.update).toHaveBeenCalledWith(expect.anything(), 'v1', { usedCount: 1 });
+  });
+
+  it('does not take payment when the voucher ran out', async () => {
+    const { service, manager } = build(null);
+    manager.findOne
+      .mockResolvedValueOnce(order({ voucherId: 'v1' }))
+      .mockResolvedValueOnce({ ...voucher, usedCount: 1 });
+    await expect(service.pay('b1', 'o1', 'cash')).rejects.toThrow('hết lượt');
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+});

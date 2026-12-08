@@ -4,6 +4,12 @@ export enum UserRole {
   CASHIER = 'cashier',
 }
 
+/** The kind of business; decides which guest layout the shop uses. Add a value here, then a layout in ibb_shop_guest. */
+export enum ShopType {
+  FOOD = 'food',
+  FLOWER = 'flower',
+}
+
 export enum OrderStatus {
   PENDING_CONFIRMATION = 'pending_confirmation',
   CONFIRMED = 'confirmed',
@@ -14,6 +20,12 @@ export enum OrderStatus {
 export enum PaymentMethod {
   CASH = 'cash',
   QR_MANUAL = 'qr_manual',
+}
+
+/** `percent`: `discountValue` is 1-100; `fixed`: `discountValue` is VND. */
+export enum VoucherDiscountType {
+  PERCENT = 'percent',
+  FIXED = 'fixed',
 }
 
 export enum PaymentStatus {

@@ -13,13 +13,13 @@ import { UpdateBranchDto } from './dto/branch.dto.js';
 export class BranchesController {
   constructor(private readonly branches: BranchesService) {}
 
-  /** Shop name only, for the login page and the browser tab title before sign-in. Needs the CSRF token and the strict rate limit. */
+  /** Shop name and type only, for the guest app, login page and the browser tab title before sign-in. Needs the CSRF token and the strict rate limit. */
   @StrictThrottle()
   @RequireCsrf()
   @Public()
   @Get('public')
   getPublic() {
-    return this.branches.getPublicName();
+    return this.branches.getPublic();
   }
 
   /** Every signed-in role needs the shop name (shell header, receipts). */

@@ -20,6 +20,7 @@ import { StaffSchedule } from './staff-schedule.entity.js';
 import { StaffShiftRegistration } from './staff-shift-registration.entity.js';
 import { StockMovement } from './stock-movement.entity.js';
 import { User } from './user.entity.js';
+import { Voucher } from './voucher.entity.js';
 import { WifiNetwork } from './wifi-network.entity.js';
 
 export {
@@ -44,6 +45,7 @@ export {
   StaffShiftRegistration,
   StockMovement,
   User,
+  Voucher,
   WifiNetwork,
 };
 
@@ -71,4 +73,5 @@ export const entities = [
   StaffSchedule,
   StaffShiftRegistration,
   WifiNetwork,
+  Voucher,
 ];
